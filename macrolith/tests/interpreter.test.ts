@@ -229,8 +229,8 @@ describe('AtomicClock – real timing', () => {
     const interp = new Interpreter({ backend, clock, templates: new Map(), resolveMacro: () => undefined, isPhysicallyHeld: () => false });
     const actions: Action[] = [];
     for (let i = 0; i < 40; i++) actions.push(A.down('A'), A.delay(5), A.up('A'), A.delay(5));
-    const t0 = clock.now();
     interp.run(macro(actions), opts());
+    const t0 = backend.events[0].t; // schedule starts at the first event (after clock calibration)
     const ups = backend.events.filter((e) => e.ev === 'up A').map((e) => e.t - t0);
     // up #k is scheduled at 5 + 10k ms
     const errs = ups.slice(0, 40).map((t, k) => Math.abs(t - (5 + 10 * k)));
