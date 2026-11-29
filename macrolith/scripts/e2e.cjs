@@ -10,7 +10,6 @@
  * result is verified by what arrives in a textarea inside the app.
  */
 const { _electron } = require('playwright-core');
-const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -19,11 +18,12 @@ const ROOT = path.join(__dirname, '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* ------------------------- "user" input driver ------------------------- */
-const XDO_KEYS = { F6: 'F6', F7: 'F7', Pause: 'Pause' };
-const driver = process.platform === 'win32' ? (() => {
-  const { Win32Backend } = require(path.join(ROOT, 'dist/main/engine/backends/win32.js'));
+// The test process injects with the app's own compiled backends (SendInput on Windows, XTest on
+// Linux). They run in this separate process, so the app sees them as genuine user input.
+const driver = (() => {
+  const { createNativeBackend } = require(path.join(ROOT, 'dist/main/engine/backends/index.js'));
   const { KEY_BY_ID } = require(path.join(ROOT, 'dist/shared/keys.js'));
-  const b = new Win32Backend({ useScanCodes: true });
+  const b = createNativeBackend({ useScanCodes: true });
   const k = (id) => KEY_BY_ID.get(id);
   const block = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
   return {
@@ -33,13 +33,7 @@ const driver = process.platform === 'win32' ? (() => {
     keyup: (id) => b.keyUp(k(id)),
     move: (x, y) => b.moveAbs(x, y),
   };
-})() : {
-  type: (str, delay) => execFileSync('xdotool', ['type', '--delay', String(delay), str]),
-  key: (id) => execFileSync('xdotool', ['key', XDO_KEYS[id] ?? id.toLowerCase()]),
-  keydown: (id) => execFileSync('xdotool', ['keydown', XDO_KEYS[id] ?? id.toLowerCase()]),
-  keyup: (id) => execFileSync('xdotool', ['keyup', XDO_KEYS[id] ?? id.toLowerCase()]),
-  move: (x, y) => execFileSync('xdotool', ['mousemove', String(x), String(y)]),
-};
+})();
 const results = [];
 let failed = 0;
 
@@ -89,6 +83,10 @@ function check(name, cond, detail = '') {
     const t0 = Date.now();
     while (Date.now() - t0 < ms) { if ((await state()).runs.length === 0) return true; await sleep(50); }
     return false;
+  };
+  const waitText = async (want, ms = 3000) => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) { if ((await text()) === want) return; await sleep(25); }
   };
   const bounds = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentBounds());
 
@@ -161,7 +159,7 @@ function check(name, cond, detail = '') {
     actions: [{ id: 'a1', type: 'keyTap', key: 'K' }, { id: 'a2', type: 'keyTap', key: 'O' }] });
   await focusTa();
   driver.key('F6');
-  await sleep(400);
+  await waitText('ko');
   await waitIdle();
   check('F6 hotkey triggered the macro', (await text()) === 'ko', `got "${await text()}"`);
 
@@ -170,7 +168,7 @@ function check(name, cond, detail = '') {
     actions: [{ id: 'a1', type: 'keyTap', key: 'F6' }, { id: 'a0', type: 'delay', ms: 100 }, { id: 'a2', type: 'keyTap', key: 'Z' }] });
   await focusTa();
   driver.key('F6');
-  await sleep(500);
+  await waitText('z');
   await waitIdle();
   check('injected F6 did not toggle the macro off', (await text()) === 'z', `got "${await text()}"`);
 

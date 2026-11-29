@@ -22,13 +22,13 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: macrolith/package-lock.json
-      - run: sudo apt-get update && sudo apt-get install -y xvfb xdotool libxtst6
+      - run: sudo apt-get update && sudo apt-get install -y xvfb x11-xkb-utils xkb-data libxtst6
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
       - name: End-to-end (real app, XTest input under Xvfb)
-        run: xvfb-run -a -s "-screen 0 1600x1000x24" npm run test:e2e
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" sh -c "setxkbmap us || true; npm run test:e2e"
 
   windows:
     name: Windows · tests, e2e (SendInput) and installer

@@ -100,7 +100,7 @@ npm run build && npm run test:e2e   # end-to-end on the real app with real OS in
 ```
 
 On Linux, run the end-to-end suite under Xvfb (`xvfb-run -a -s "-screen 0 1600x1000x24" npm run test:e2e`).
-It needs `xdotool` and `libxtst6`. On Windows it drives the app with `SendInput`. The suite covers recording
+It needs `libxtst6` and an XKB keymap (`setxkbmap us`). On Windows it drives the app with `SendInput`. The suite covers recording
 accuracy against real key timestamps, playback timing, speed, hotkeys (including self-trigger protection),
 disabled hotkeys, emergency stop of an infinite loop, hold mode, key release on stop, pause/resume,
 pixel and image conditions, simulation, and persistence across restarts.

@@ -50,14 +50,28 @@ export class AtomicClock implements Clock {
     if (this.deadline !== null && performance.now() - this.pausedTotal > this.deadline) throw new TimeoutSignal();
   }
 
+  /**
+   * Learned OS oversleep (ms). Windows without a raised timer resolution wakes up to ~15 ms
+   * late; Linux typically < 0.1 ms. We wait until `margin` before the deadline and spin the rest,
+   * so accuracy holds on any platform while CPU use stays low where the OS timer is precise.
+   */
+  private margin = 1;
+
   sleepUntil(t: number): void {
     for (;;) {
       this.checkpoint();
       let rem = t - this.now();
       if (rem <= 0) return;
       if (this.deadline !== null) rem = Math.min(rem, this.deadline - this.now() + 0.5);
-      if (rem > 1.5) {
-        Atomics.wait(this.ctrl, 0, CTRL_RUN, rem - 1);
+      if (rem > this.margin + 0.25) {
+        const req = rem - this.margin;
+        const before = performance.now();
+        const r = Atomics.wait(this.ctrl, 0, CTRL_RUN, req);
+        if (r === 'timed-out') {
+          const over = performance.now() - before - req + 0.25;
+          // grow immediately, shrink slowly
+          this.margin = over > this.margin ? Math.min(20, over) : Math.max(0.5, this.margin * 0.95 + over * 0.05);
+        }
       } else {
         const until = this.now() + rem;
         while (this.now() < until) {
