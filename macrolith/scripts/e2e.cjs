@@ -1,13 +1,15 @@
 /**
  * End-to-end test of the real Electron app (Linux + Xvfb + XTest backend).
  *
- *   xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/e2e.cjs
+ *   Linux:   xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/e2e.cjs
+ *   Windows: node scripts/e2e.cjs          (run `npm run build` first)
  *
  * Exercises the full pipeline with real OS-level input: the global hook, recorder, SQLite store,
- * playback worker, hotkeys, emergency stop, held-key safety and screen conditions. Input is
- * synthesised with xdotool (as a "user") and verified by what arrives in a textarea.
+ * playback worker, hotkeys, emergency stop, held-key safety and screen conditions. "User" input
+ * is synthesised from this separate test process (xdotool on Linux, SendInput on Windows) and the
+ * result is verified by what arrives in a textarea inside the app.
  */
-const { _electron } = require('playwright');
+const { _electron } = require('playwright-core');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -15,7 +17,29 @@ const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const xdo = (...args) => execFileSync('xdotool', args);
+
+/* ------------------------- "user" input driver ------------------------- */
+const XDO_KEYS = { F6: 'F6', F7: 'F7', Pause: 'Pause' };
+const driver = process.platform === 'win32' ? (() => {
+  const { Win32Backend } = require(path.join(ROOT, 'dist/main/engine/backends/win32.js'));
+  const { KEY_BY_ID } = require(path.join(ROOT, 'dist/shared/keys.js'));
+  const b = new Win32Backend({ useScanCodes: true });
+  const k = (id) => KEY_BY_ID.get(id);
+  const block = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  return {
+    type: (str, delay) => { for (const ch of str) { const key = k(ch.toUpperCase()); b.keyDown(key); block(delay / 2); b.keyUp(key); block(delay / 2); } },
+    key: (id) => { b.keyDown(k(id)); block(20); b.keyUp(k(id)); },
+    keydown: (id) => b.keyDown(k(id)),
+    keyup: (id) => b.keyUp(k(id)),
+    move: (x, y) => b.moveAbs(x, y),
+  };
+})() : {
+  type: (str, delay) => execFileSync('xdotool', ['type', '--delay', String(delay), str]),
+  key: (id) => execFileSync('xdotool', ['key', XDO_KEYS[id] ?? id.toLowerCase()]),
+  keydown: (id) => execFileSync('xdotool', ['keydown', XDO_KEYS[id] ?? id.toLowerCase()]),
+  keyup: (id) => execFileSync('xdotool', ['keyup', XDO_KEYS[id] ?? id.toLowerCase()]),
+  move: (x, y) => execFileSync('xdotool', ['mousemove', String(x), String(y)]),
+};
 const results = [];
 let failed = 0;
 
@@ -29,7 +53,7 @@ function check(name, cond, detail = '') {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'macrolith-e2e-'));
   const app = await _electron.launch({
     executablePath: require(path.join(ROOT, 'node_modules', 'electron')),
-    args: ['--no-sandbox', ROOT],
+    args: process.platform === 'linux' ? ['--no-sandbox', ROOT] : [ROOT],
     cwd: ROOT,
     env: { ...process.env, MACROLITH_USER_DATA: userData },
   });
@@ -77,7 +101,7 @@ function check(name, cond, detail = '') {
   await focusTa();
   await api('startRecording');
   await sleep(200);
-  xdo('type', '--delay', '180', 'hey');
+  driver.type('hey', 180);
   await sleep(300);
   const recorded = await api('stopRecording');
   const typedAt = await win.evaluate(() => window.__keys.map((k) => k.t));
@@ -136,7 +160,7 @@ function check(name, cond, detail = '') {
   await api('saveMacro', { ...base, id: 'e2e_hk', name: 'Hotkey macro', hotkey: hk, hotkeyEnabled: true, activation: 'press',
     actions: [{ id: 'a1', type: 'keyTap', key: 'K' }, { id: 'a2', type: 'keyTap', key: 'O' }] });
   await focusTa();
-  xdo('key', 'F6');
+  driver.key('F6');
   await sleep(400);
   await waitIdle();
   check('F6 hotkey triggered the macro', (await text()) === 'ko', `got "${await text()}"`);
@@ -145,7 +169,7 @@ function check(name, cond, detail = '') {
   await api('saveMacro', { ...base, id: 'e2e_hk', name: 'Hotkey macro', hotkey: hk, hotkeyEnabled: true, activation: 'toggle',
     actions: [{ id: 'a1', type: 'keyTap', key: 'F6' }, { id: 'a0', type: 'delay', ms: 100 }, { id: 'a2', type: 'keyTap', key: 'Z' }] });
   await focusTa();
-  xdo('key', 'F6');
+  driver.key('F6');
   await sleep(500);
   await waitIdle();
   check('injected F6 did not toggle the macro off', (await text()) === 'z', `got "${await text()}"`);
@@ -154,7 +178,7 @@ function check(name, cond, detail = '') {
   let st = (await state()).settings;
   await api('saveSettings', { ...st, hotkeysEnabled: false });
   await focusTa();
-  xdo('key', 'F6');
+  driver.key('F6');
   await sleep(400);
   check('disabled hotkeys do nothing', (await text()) === '' && (await state()).runs.length === 0);
   await api('saveSettings', { ...st, hotkeysEnabled: true });
@@ -166,7 +190,7 @@ function check(name, cond, detail = '') {
   await api('play', 'e2e_inf');
   await sleep(600);
   const before = (await text()).length;
-  xdo('key', 'Pause');
+  driver.key('Pause');
   const stopped = await waitIdle(2000);
   const afterStop = (await text()).length;
   await sleep(300);
@@ -177,10 +201,10 @@ function check(name, cond, detail = '') {
   await api('saveMacro', { ...base, id: 'e2e_hold', name: 'Hold', hotkey: { ...hk, key: 'F7' }, hotkeyEnabled: true, activation: 'hold',
     actions: [{ id: 'c1', type: 'keyTap', key: 'H' }, { id: 'c2', type: 'delay', ms: 50 }] });
   await focusTa();
-  xdo('keydown', 'F7');
+  driver.keydown('F7');
   await sleep(500);
   const running = (await state()).runs.length;
-  xdo('keyup', 'F7');
+  driver.keyup('F7');
   const holdStopped = await waitIdle(1500);
   const n = (await text()).length;
   await sleep(300);
@@ -195,7 +219,7 @@ function check(name, cond, detail = '') {
   await sleep(300);
   await api('stopRun', rid);
   await waitIdle();
-  xdo('type', 'q');
+  driver.type('q', 40);
   await sleep(200);
   check('Shift released after stopping mid-macro', (await text()) === 'q', `got "${await text()}"`);
 
@@ -214,7 +238,7 @@ function check(name, cond, detail = '') {
 
   /* ---------------- 11. pixel + image conditions ---------------- */
   const px = { x: bounds.x + 400 + 7, y: bounds.y + 300 + 2 }; // top-right quadrant of a 10px conic tile = magenta
-  xdo('mousemove', String(px.x), String(px.y));
+  driver.move(px.x, px.y);
   await sleep(150);
   const picked = await api('pickPoint', 0);
   check('pixel picker reads cursor position and color', picked.x === px.x && picked.y === px.y && picked.color === '#ff00aa', JSON.stringify(picked));
@@ -226,7 +250,7 @@ function check(name, cond, detail = '') {
     { id: 'f7', type: 'waitFor', condition: { kind: 'imageFound', image: tpl, region: null, tolerance: 16, moveToMatch: true }, timeoutMs: 3000, pollMs: 50, onTimeout: 'stop' },
     { id: 'f8', type: 'keyTap', key: 'I' },
   ] });
-  xdo('mousemove', '5', '5');
+  driver.move(5, 5);
   await focusTa();
   const tImg = Date.now();
   await api('play', 'e2e_cond');
@@ -248,7 +272,7 @@ function check(name, cond, detail = '') {
 
   /* ---------------- 13. persistence across restart ---------------- */
   await app.close();
-  const app2 = await _electron.launch({ executablePath: require(path.join(ROOT, 'node_modules', 'electron')), args: ['--no-sandbox', ROOT], cwd: ROOT, env: { ...process.env, MACROLITH_USER_DATA: userData } });
+  const app2 = await _electron.launch({ executablePath: require(path.join(ROOT, 'node_modules', 'electron')), args: process.platform === 'linux' ? ['--no-sandbox', ROOT] : [ROOT], cwd: ROOT, env: { ...process.env, MACROLITH_USER_DATA: userData } });
   const w2 = await app2.firstWindow();
   await w2.waitForFunction(() => !!window.macrolith);
   const s2 = await w2.evaluate(() => window.macrolith.getState());

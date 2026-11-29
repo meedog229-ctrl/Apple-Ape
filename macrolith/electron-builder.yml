@@ -1,0 +1,50 @@
+appId: net.macrolith.app
+productName: Macrolith
+copyright: Copyright © 2026 Macrolith
+directories:
+  output: release
+  buildResources: build
+# Native modules ship prebuilt N-API binaries (koffi, uiohook-napi) and SQLite is WebAssembly,
+# so no node-gyp rebuild is needed and the installer can be built on any OS.
+npmRebuild: false
+nodeGypRebuild: false
+# asar disabled: playback runs in worker_threads that load koffi; keeping plain files avoids
+# asar/unpacked path juggling for workers and native modules. The app is small either way.
+asar: false
+files:
+  - dist/**
+  - package.json
+  - "!**/*.map"
+  - "!node_modules/sql.js/dist/!(sql-wasm.js|sql-wasm.wasm)"
+  - "!node_modules/koffi/{src,vendor,doc}/**"
+  - "!node_modules/koffi/build/koffi/!(win32_x64)/**"
+  - "!node_modules/uiohook-napi/{src,libuiohook}/**"
+  - "!node_modules/uiohook-napi/prebuilds/!(win32-x64)/**"
+extraResources:
+  - from: node_modules/sql.js/dist/sql-wasm.wasm
+    to: sql-wasm.wasm
+  - from: build/icon.ico
+    to: icon.ico
+  - from: build/tray.png
+    to: tray.png
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.ico
+  artifactName: Macrolith-Setup-${version}.${ext}
+  requestedExecutionLevel: asInvoker
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Macrolith
+  uninstallDisplayName: Macrolith
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  deleteAppDataOnUninstall: false
+linux:
+  target: [dir]
+  icon: build/icon.png

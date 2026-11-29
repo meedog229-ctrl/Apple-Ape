@@ -1,0 +1,55 @@
+name: Macrolith
+
+on:
+  push:
+    paths: ['macrolith/**', '.github/workflows/macrolith.yml']
+  pull_request:
+    paths: ['macrolith/**', '.github/workflows/macrolith.yml']
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: macrolith
+
+jobs:
+  linux:
+    name: Linux · typecheck, unit + e2e tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: macrolith/package-lock.json
+      - run: sudo apt-get update && sudo apt-get install -y xvfb xdotool libxtst6
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: End-to-end (real app, XTest input under Xvfb)
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" npm run test:e2e
+
+  windows:
+    name: Windows · tests, e2e (SendInput) and installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: macrolith/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: End-to-end (real app, Win32 SendInput + low-level hooks)
+        run: npm run test:e2e
+      - name: Build NSIS installer
+        run: npx electron-builder --win nsis --x64 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Macrolith-Setup
+          path: macrolith/release/Macrolith-Setup-*.exe
+          if-no-files-found: error

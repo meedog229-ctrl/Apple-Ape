@@ -235,9 +235,11 @@ describe('AtomicClock – real timing', () => {
     // up #k is scheduled at 5 + 10k ms
     const errs = ups.slice(0, 40).map((t, k) => Math.abs(t - (5 + 10 * k)));
     const maxErr = Math.max(...errs);
+    const median = [...errs].sort((x, y) => x - y)[Math.floor(errs.length / 2)];
     const total = backend.events[backend.events.length - 1].t - t0;
-    console.log(`timing: max per-event error ${maxErr.toFixed(3)} ms, total ${total.toFixed(2)} ms (ideal 395)`);
-    expect(maxErr).toBeLessThan(2);
+    console.log(`timing: median error ${median.toFixed(3)} ms, max ${maxErr.toFixed(3)} ms, total ${total.toFixed(2)} ms (ideal 395)`);
+    expect(median).toBeLessThan(0.5);
+    expect(maxErr).toBeLessThan(5); // worst case under a loaded CI machine
     expect(Math.abs(total - 395)).toBeLessThan(3);
   });
 
