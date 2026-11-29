@@ -26,8 +26,10 @@ const driver = (() => {
   const b = createNativeBackend({ useScanCodes: true });
   const k = (id) => KEY_BY_ID.get(id);
   const block = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  const sent = [];
   return {
-    type: (str, delay) => { for (const ch of str) { const key = k(ch.toUpperCase()); b.keyDown(key); block(delay / 2); b.keyUp(key); block(delay / 2); } },
+    sent,
+    type: (str, delay) => { for (const ch of str) { const key = k(ch.toUpperCase()); sent.push(performance.now()); b.keyDown(key); block(delay / 2); b.keyUp(key); block(delay / 2); } },
     key: (id) => { b.keyDown(k(id)); block(20); b.keyUp(k(id)); },
     keydown: (id) => b.keyDown(k(id)),
     keyup: (id) => b.keyUp(k(id)),
@@ -99,15 +101,16 @@ function check(name, cond, detail = '') {
   await focusTa();
   await api('startRecording');
   await sleep(200);
+  driver.sent.length = 0;
   driver.type('hey', 180);
   await sleep(300);
   const recorded = await api('stopRecording');
-  const typedAt = await win.evaluate(() => window.__keys.map((k) => k.t));
+  const typedAt = driver.sent.slice(-3); // when this process actually injected each key down
   const keyEvents = recorded.filter((a) => a.type === 'keyDown' || a.type === 'keyUp');
   const downs = recorded.filter((a) => a.type === 'keyDown').map((a) => a.key).join('');
   check('recorder captured key downs H,E,Y in order', downs === 'HEY', `got ${downs}`);
   check('recorder captured matching key ups', keyEvents.filter((a) => a.type === 'keyUp').length === 3);
-  // Ground truth: when the keydowns actually reached the page vs. the delays the recorder stored.
+  // Ground truth: when the key downs were injected vs. the delays the recorder stored.
   const sumBetween = (k1, k2) => {
     let t = 0, on = false;
     for (const a of recorded) {
