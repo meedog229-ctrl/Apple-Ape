@@ -64,10 +64,16 @@ export class GlobalHook extends EventEmitter<HookEvents> {
 
   isDown(id: string) { return this.down.has(id); }
 
-  /** Monotonic event time in ms. Uses the OS timestamp when sane, else receipt time. */
+  /**
+   * Monotonic event time in ms.
+   * Windows hook timestamps come from GetTickCount (10–16 ms granularity), so there we use the
+   * high-resolution receipt time instead; X11 server timestamps are 1 ms accurate and immune to
+   * main-thread jitter, so they are preferred elsewhere.
+   */
+  private readonly useOsTime = process.platform !== 'win32';
   private time(raw: unknown): number {
     const now = performance.now();
-    let t = typeof raw === 'number' && raw > 0 ? raw : now;
+    let t = this.useOsTime && typeof raw === 'number' && raw > 0 ? raw : now;
     if (t < this.lastTime) t = this.lastTime; // OS timestamps can wrap; never go backwards
     this.lastTime = t;
     return t;
