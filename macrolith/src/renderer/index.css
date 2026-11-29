@@ -1,0 +1,22 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { --accent: 124 92 255; color-scheme: dark; }
+html, body, #root { height: 100%; }
+body { @apply bg-bg text-ink font-sans antialiased select-none; font-size: 13px; }
+input, textarea, select { @apply select-text; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #262c3a; border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background: #333a4c; background-clip: padding-box; border: 2px solid transparent; }
+::-webkit-scrollbar-track { background: transparent; }
+.drag { -webkit-app-region: drag; }
+.no-drag { -webkit-app-region: no-drag; }
+.reduce-motion *, .reduce-motion *::before, .reduce-motion *::after { animation: none !important; transition: none !important; }
+
+@layer components {
+  .card { @apply bg-panel border border-line rounded-xl; }
+  .input { @apply h-8 w-full rounded-lg bg-panel2 border border-line px-2.5 text-ink placeholder:text-dim outline-none transition focus:border-accent/70 focus:ring-2 focus:ring-accent/20; }
+  .label { @apply text-[11px] font-medium uppercase tracking-wider text-mute; }
+  .kbd { @apply inline-flex items-center rounded-md border border-line bg-panel3 px-1.5 py-0.5 font-mono text-[11px] text-ink shadow-[inset_0_-1px_0_rgba(0,0,0,.4)]; }
+}
