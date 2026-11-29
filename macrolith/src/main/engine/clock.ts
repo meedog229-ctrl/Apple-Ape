@@ -16,6 +16,8 @@ export interface Clock {
   sleepUntil(t: number): void;
   /** Honour pause/stop requests. Throws StopSignal / TimeoutSignal. */
   checkpoint(): void;
+  /** Optional: measure OS sleep accuracy before the first timed event. */
+  calibrate?(): void;
 }
 
 /**
@@ -56,6 +58,18 @@ export class AtomicClock implements Clock {
    * so accuracy holds on any platform while CPU use stays low where the OS timer is precise.
    */
   private margin = 1;
+
+  /** Measure how late short OS sleeps wake up (≤ a few ms on coarse timers), so the first event is already accurate. */
+  calibrate(): void {
+    let worst = 0;
+    for (let i = 0; i < 3; i++) {
+      const before = performance.now();
+      Atomics.wait(this.ctrl, 0, CTRL_RUN, 1);
+      worst = Math.max(worst, performance.now() - before - 1);
+      if (Atomics.load(this.ctrl, 0) !== CTRL_RUN) break;
+    }
+    this.margin = Math.min(20, Math.max(0.5, worst + 0.5));
+  }
 
   sleepUntil(t: number): void {
     for (;;) {

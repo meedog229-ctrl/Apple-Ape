@@ -61,6 +61,7 @@ export class Interpreter {
   run(macro: Macro, opts: RunOptions): RunResult {
     this.opts = opts;
     const { clock } = this.d;
+    clock.calibrate?.();
     const start = clock.now();
     this.t = start;
     this.stack = [macro.id];
